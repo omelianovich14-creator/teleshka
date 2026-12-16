@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="uk"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Радар тривог</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<meta name="theme-color" content="#14213d">
+<style>
+:root{--bg:#eef1f5;--fg:#14213d;--card:#fff;--line:#d3d9e2;--muted:#5d6b82;--red:#d92d20;--yel:#f2b705;--grn:#3a9d5d}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1729;--fg:#e8edf5;--card:#1a2640;--line:#2c3b58;--muted:#94a3bd}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);padding:env(safe-area-inset-top) 0 calc(70px + env(safe-area-inset-bottom))}
+header{padding:14px 16px 0;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h1{font-size:21px;margin:0}
+#upd{font-size:13px;color:var(--muted)}
+section{display:none;padding:8px 16px;max-width:760px;margin:0 auto}
+section.on{display:block}
+#map{width:100%;height:62vh;min-height:360px;border-radius:14px;background:#0f1729;z-index:0}
+.mk{width:36px;height:36px;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 0 0 2px #0008,0 2px 6px #000a;display:flex;align-items:center;justify-content:center}
+.mk.nd{border-style:dashed}.mk svg{width:22px;height:22px;fill:#fff;stroke:none}
+.mk.sm{width:22px;height:22px;border-width:1px;box-shadow:none;display:inline-flex;vertical-align:middle;margin-right:6px}.mk.sm svg{width:14px;height:14px}
+.note{font-size:13px;color:var(--muted);margin:2px 0}
+.legend{display:flex;gap:16px;font-size:14px;margin:10px 0;flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#info,#now{font-size:15px;line-height:1.45;margin:6px 0}
+#now b{color:var(--red)}
+.post{background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:10px;font-size:15px;line-height:1.45;white-space:pre-line}
+.post small{display:block;color:var(--muted);margin-bottom:4px}
+.post a{color:inherit}
+label{display:block;margin:18px 0 6px;font-weight:600}
+select{width:100%;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+input[type=range]{width:100%}
+.btn{margin-top:22px;width:100%;padding:13px;border-radius:12px;border:0;background:var(--fg);color:var(--bg);font-size:16px;font-weight:600}
+.err{color:var(--red);font-size:14px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:15px 0;border:0;background:none;color:var(--muted);font-size:15px;font-weight:600}
+nav button.on{color:var(--fg);box-shadow:inset 0 3px 0 var(--fg)}
+</style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+</head><body>
+<header><h1>Радар тривог</h1><span id="upd">завантаження…</span></header>
+
+<section id="t-map" class="on">
+  <div id="map"></div>
+  <div class="legend"><span><i style="background:var(--red)"></i>Тривога по області</span><span><i style="background:var(--yel)"></i>Тривога в частині області</span><span><i style="background:var(--grn)"></i>Немає тривоги</span></div>
+  <div class="legend" id="lg"></div>
+  <p class="note">Іконки орієнтовні: програма читає повідомлення Повітряних сил за останні 45 хв. Ніс іконки показує напрямок руху, якщо він є в тексті; пунктирне коло означає, що напрямок невідомий.</p>
+  <p id="now"></p><p id="info">Торкніться області, щоб побачити її стан.</p>
+</section>
+
+<section id="t-news"><div id="news">Завантаження новин…</div></section>
+
+<section id="t-set">
+  <label for="my">Моя область (звук лунає, коли тут тривога)</label><select id="my"></select>
+  <label for="snd">Звук тривоги</label>
+  <select id="snd"><option value="siren">Сирена</option><option value="beep">Короткі сигнали</option><option value="soft">Тихий дзвін</option><option value="off">Без звуку</option></select>
+  <label for="vol">Гучність: <span id="volv"></span>%</label><input id="vol" type="range" min="0" max="100">
+  <label><input id="vib" type="checkbox"> Вібрація (Android)</label>
+  <button class="btn" id="test">Перевірити звук</button>
+  <p style="color:var(--muted);font-size:14px">Звук працює, поки сайт відкритий. На iPhone спочатку натисніть «Перевірити звук», щоб браузер дозволив звук.</p>
+</section>
+
+<nav><button data-t="map" class="on">Мапа</button><button data-t="news">Новини</button><button data-t="set">Налаштування</button></nav>
+
+<script>
+const API='https://radar.h9cmtgcdbv.workers.dev';
+
+const OBL=['АР Крим','Волинська','Вінницька','Дніпропетровська','Донецька','Житомирська','Закарпатська','Запорізька','Івано-Франківська','м. Київ','Київська','Кіровоградська','Луганська','Львівська','Миколаївська','Одеська','Полтавська','Рівненська','м. Севастополь','Сумська','Тернопільська','Харківська','Херсонська','Хмельницька','Черкаська','Чернівецька','Чернігівська'];
+const KEYS=[['crim','krym','крим'],['volyn','волин'],['vinn','вінн'],['dnipro','dnepr','dniepr','дніпро'],['donet','донец'],['zhytom','zhitom','житом'],['zakarp','transcarp','закарп'],['zapor','запор'],['ivano','івано'],null,['kyiv','kiev','київ'],['kirovoh','kirovog','kropyv','кіровоград'],['luhan','lugan','луган'],['lviv','lvov','львів'],['mykola','nikola','микола'],['odes','одес'],['poltav','полтав'],['rivn','rovn','рівн'],null,['sumy','sums','сумськ'],['ternop','терноп'],['khark','харків'],['kherson','херсон'],['khmel','хмельн'],['cherkas','черкас'],['chernivt','chernovt','чернів'],['chernih','chernig','черніг']];
+function findIdx(p){const s=Object.values(p||{}).filter(v=>typeof v=='string').join(' ').toLowerCase();
+ if(/sevast|севаст/.test(s))return 18;
+ if(/(city|місто|м\. ?київ)/.test(s)&&/(kyiv|kiev|київ)/.test(s))return 9;
+ for(let i=0;i<KEYS.length;i++)if(KEYS[i]&&KEYS[i].some(k=>s.includes(k)))return i;return -1}
+
+let status=null,prev=null,paths=[];
+const COL={A:'var(--red)',P:'var(--yel)',N:'var(--grn)'};
+const TXT={A:'тривога по всій області',P:'тривога в частині області',N:'тривоги немає'};
+
+// Карта
+const map=L.map('map',{zoomSnap:.5}).setView([48.9,31.2],6);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:12,attribution:'Tiles © Esri'}).addTo(map);
+const FILL={A:'#d92d20',P:'#f2b705',N:'#3a9d5d'};let layers=[];
+fetch('ukraine.geojson').then(r=>r.json()).then(g=>{
+ L.geoJSON(g,{style:()=>({weight:1.2,color:'#fff',fillOpacity:.4,fillColor:'#888'}),
+  onEachFeature:(f,l)=>{const i=findIdx(f.properties);l._i=i;layers.push(l);
+   l.on('click',()=>{if(i>=0)document.getElementById('info').textContent=OBL[i]+': '+(status?TXT[status[i]]:'немає даних')})}}).addTo(map);
+ paint();
+}).catch(()=>document.getElementById('info').innerHTML='<span class="err">Не знайдено файл ukraine.geojson у репозиторії.</span>');
+
+function paint(){
+ layers.forEach(l=>{const st=status&&l._i>=0?status[l._i]:null;
+  l.setStyle({fillColor:st?FILL[st]:'#888',color:st==='A'?'#ff7a6e':'#fff',fillOpacity:st==='N'?.22:st?.5:.3})});
+ if(!status){document.getElementById('now').innerHTML='<b>Немає даних про тривоги.</b> Карта сіра, поки не відновиться зʼєднання. Слідкуйте за офіційними сповіщеннями.';return}
+ const on=OBL.filter((n,i)=>status[i]!=='N');
+ document.getElementById('now').innerHTML=on.length?'<b>Тривога зараз:</b> '+on.join(', '):'Зараз тривог немає.'}
+
+// Загрози: іконки та напрямок зі слів Повітряних сил
+const dec=t=>String(t).replace(/&#(\d+);/g,(m,n)=>String.fromCharCode(n));
+const PL={'київщин':[50.2,30.3],'київськ':[50.2,30.3],'київ':[50.45,30.52],'житомир':[50.25,28.66],'овруч':[51.32,28.8],'чорнобиль':[51.39,30.1],'чернігів':[51.5,31.3],'сумщин':[50.9,34.8],'суми':[50.91,34.8],'шостк':[51.87,33.48],'конотоп':[51.24,33.2],'ніжин':[51.05,31.89],'прилук':[50.59,32.39],'харків':[49.99,36.23],'полтав':[49.59,34.55],'миргород':[49.97,33.6],'лубн':[50.02,33.0],'кременчу':[49.07,33.42],'черкащин':[49.4,31.9],'черкас':[49.44,32.06],'драбів':[49.95,32.12],'умань':[48.75,30.22],'біла церкв':[49.8,30.12],'бровар':[50.51,30.79],'кіровоград':[48.5,32.26],'кропивниц':[48.51,32.26],'дніпро':[48.46,35.04],'запоріж':[47.84,35.14],'херсон':[46.64,32.62],'миколаїв':[46.97,32.0],'одес':[46.48,30.72],'вінниц':[49.23,28.47],'хмельницьк':[49.42,26.99],'рівн':[50.62,26.25],'волин':[50.75,25.33],'луцьк':[50.75,25.34],'львів':[49.84,24.03],'тернопіл':[49.55,25.59],'івано-франк':[48.92,24.71],'закарпат':[48.62,22.29],'чернівц':[48.29,25.94],'донеч':[48.0,37.8],'донецьк':[48.0,37.8],'луган':[48.57,39.3]};
+const TY=[[/ту-?95|ту-?22|ту-?160|міг-?31|стратег|літак|авіац/i,'plane','Авіація'],[/баліст/i,'ball','Балістика'],[/крилат|калібр|х-\d+|ракет|кинджал/i,'missile','Ракета'],[/розвід/i,'recon','Розвідник'],[/бпла|шахед|дрон|мопед/i,'drone','БпЛА']];
+const CMP=[[/на північний схід|північно-схід/,45],[/на південний схід|південно-схід/,135],[/на південний захід|південно-захід/,225],[/на північний захід|північно-захід/,315],[/на північ/,0],[/на схід/,90],[/на південь/,180],[/на захід/,270],[/з півночі/,180],[/з півдня/,0],[/зі сходу|з сходу/,270],[/із заходу|з заходу/,90]];
+function findPl(t){const r=[];for(const k in PL){const i=t.indexOf(k);if(i>=0)r.push([i,k])}r.sort((a,b)=>a[0]-b[0]||b[1].length-a[1].length);return r}
+function parseThreat(text){
+ const t=text.toLowerCase();const ty=TY.find(x=>x[0].test(t));if(!ty)return null;
+ const f=findPl(t);if(!f.length)return null;const o=PL[f[0][1]];let b=null;
+ const m=t.match(/курсом на ([^.,;\n]+)/);
+ if(m){const c=findPl(m[1]);if(c.length){const d=PL[c.sort((x,y)=>y[1].length-x[1].length)[0][1]];
+  const dx=(d[1]-o[1])*Math.cos(o[0]*Math.PI/180),dy=d[0]-o[0];if(Math.hypot(dx,dy)>.15)b=(Math.atan2(dx,dy)*180/Math.PI+360)%360}}
+ if(b===null){const c=CMP.find(x=>x[0].test(t));if(c)b=c[1]}
+ return{ll:o,b,ic:ty[1],name:ty[2]}}
+const GL={
+ drone:['#f97316','<path d="M12 2l9 18-9-3.5L3 20z"/>'],
+ missile:['#ef4444','<path d="M12 1.5c1.8 2.5 2.5 5.5 2.5 8.500v7l3 3.5V22l-3.5-1.5L12 22.5 10 20.5 6.500 22v-1l3-3.5v-7c0-3 .7-6 2.5-8.500z"/>'],
+ ball:['#a855f7','<path d="M12 1l3 7v9l3.5 4v1.5L14 20.5l-2 3-2-3-4.5 2V21L9 17V8z"/>'],
+ plane:['#3b82f6','<path d="M12 2c.8 0 1.2 1 1.2 2v5l8.8 5v2l-8.8-2.5V19l2.8 2v1.5L12 21.5 8 22.5V21l2.8-2v-5.5L2 16v-2l8.8-5V4c0-1 .4-2 1.2-2z"/>'],
+ recon:['#06b6d4','<circle cx="12" cy="12" r="3"/><path d="M7 7l10 10M17 7L7 17" stroke="#fff" stroke-width="2" fill="none"/><circle cx="5.5" cy="5.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>']};
+function ico(k,b,cls){const g=GL[k];return '<div class="mk '+(cls||'')+(b===null?' nd':'')+'" style="--c:'+g[0]+'"><svg viewBox="0 0 24 24" style="transform:rotate('+(k==='recon'||b===null?0:b)+'deg)">'+g[1]+'</svg></div>'}
+document.getElementById('lg').innerHTML=[['drone','БпЛА'],['missile','Ракета'],['ball','Балістика'],['plane','Авіація'],['recon','Розвідник']].map(x=>'<span>'+ico(x[0],0,'sm')+x[1]+'</span>').join('');
+const thr=L.layerGroup().addTo(map);
+async function loadThreats(){try{
+ const list=await (await fetch(API+'/news')).json();thr.clearLayers();const now=Date.now();let n=0;
+ for(const p of list){if(n>=15)break;if(!p.date||now-new Date(p.date)>45*60000)continue;
+  const th=parseThreat(dec(p.text));if(!th)continue;n++;
+  const html=ico(th.ic,th.b);
+  const mk=L.marker(th.ll,{icon:L.divIcon({html,className:'',iconSize:[36,36],iconAnchor:[18,18]})}).addTo(thr);
+  const el=document.createElement('div');el.textContent=th.name+': '+dec(p.text);mk.bindPopup(el)}
+}catch(e){}}
+
+async function loadAlerts(){try{
+ const t=(await (await fetch(API+'/alerts')).text()).replace(/[^ANP]/g,'');
+ if(t.length<27)throw 0;status=t;paint();
+ document.getElementById('upd').textContent='оновлено '+new Date().toLocaleTimeString('uk',{hour:'2-digit',minute:'2-digit'});
+ const my=+S.my;if(prev&&prev[my]==='N'&&status[my]!=='N')alarm();prev=status;
+}catch(e){status=null;paint();document.getElementById('upd').textContent='немає зʼєднання'}}
+
+// Новини
+async function loadNews(){try{
+ const list=await (await fetch(API+'/news')).json();const box=document.getElementById('news');
+ box.innerHTML=list.length?'':'Поки немає повідомлень про пуски.';
+ list.forEach(p=>{p.text=dec(p.text);const d=document.createElement('div');d.className='post';
+  const sm=document.createElement('small');sm.textContent='@'+p.ch+(p.date?', '+new Date(p.date).toLocaleString('uk',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'}):'');
+  d.append(sm,p.text);if(p.link){const a=document.createElement('a');a.href=p.link;a.target='_blank';a.textContent='\nВідкрити в Telegram';d.append(a)}box.append(d)});
+}catch(e){document.getElementById('news').innerHTML='<span class="err">Не вдалося завантажити новини. Перевірте адресу Worker у коді.</span>'}}
+
+// Налаштування
+let S={my:'9',snd:'siren',vol:'80',vib:true};
+try{S={...S,...JSON.parse(localStorage.getItem('radar')||'{}')}}catch(e){}
+const save=()=>{try{localStorage.setItem('radar',JSON.stringify(S))}catch(e){}};
+const mySel=document.getElementById('my');OBL.forEach((n,i)=>mySel.add(new Option(n,i)));
+mySel.value=S.my;snd.value=S.snd;vol.value=S.vol;vib.checked=S.vib;volv.textContent=S.vol;
+mySel.onchange=()=>{S.my=mySel.value;save()};snd.onchange=()=>{S.snd=snd.value;save()};
+vol.oninput=()=>{S.vol=vol.value;volv.textContent=vol.value;save()};vib.onchange=()=>{S.vib=vib.checked;save()};
+function wav(fn,sec,gain){const sr=16000,n=sr*sec,b=new ArrayBuffer(44+n*2),v=new DataView(b);
+ const w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+ let ph=0;for(let i=0;i<n;i++){const[f,a]=fn(i/sr);ph+=2*Math.PI*f/sr;v.setInt16(44+i*2,Math.sin(ph)*a*gain*30000,true)}
+ return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+const SND={siren:[t=>[500+600*((t%2)<1?t%2:2-t%2),1],6],beep:[t=>[880,t%.5<.25?1:0],4],soft:[t=>[t<.6?660:880,Math.max(0,1-t/2)],2]};
+const au=new Audio();au.setAttribute('playsinline','');const urls={};let unlocked=false;
+function unlock(){if(unlocked)return;unlocked=true;au.src=wav(()=>[0,0],1,0);au.play().catch(()=>{})}
+['touchend','click'].forEach(e=>addEventListener(e,unlock,{passive:true}));
+function alarm(){
+ if(S.vib&&navigator.vibrate)navigator.vibrate([400,200,400,200,400]);
+ if(S.snd==='off')return;unlocked=true;
+ const k=S.snd+S.vol,d=SND[S.snd];urls[k]=urls[k]||wav(d[0],d[1],S.vol/100);
+ au.src=urls[k];au.play().catch(()=>{document.getElementById('upd').textContent='звук заблоковано: натисніть будь-де'})}
+document.getElementById('test').onclick=alarm;
+
+// Вкладки
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));
+ b.classList.add('on');document.getElementById('t-'+b.dataset.t).classList.add('on');if(b.dataset.t==='news')loadNews();if(b.dataset.t==='map')setTimeout(()=>map.invalidateSize(),50)});
+
+loadAlerts();setInterval(loadAlerts,20000);loadThreats();setInterval(loadThreats,60000);setInterval(()=>{if(document.getElementById('t-news').classList.contains('on'))loadNews()},60000);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body></html>

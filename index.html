@@ -20,6 +20,7 @@ section.on{display:block}
 .mk{width:36px;height:36px;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 0 0 2px #0008,0 2px 6px #000a;display:flex;align-items:center;justify-content:center}
 .mk.nd{border-style:dashed}.mk svg{width:22px;height:22px;fill:#fff;stroke:none}
 .mk.sm{width:22px;height:22px;border-width:1px;box-shadow:none;display:inline-flex;vertical-align:middle;margin-right:6px}.mk.sm svg{width:14px;height:14px}
+#ov{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;padding:24px}#ov[hidden]{display:none}#ov.a{background:#b3140c;animation:bl 1s infinite alternate}#ov.c{background:#1c7a43}@keyframes bl{to{background:#6e0b06}}#ov h2{font-size:46px;margin:0 0 12px}#ov p{font-size:21px;white-space:pre-line;margin:0 0 24px}#ov .btn{background:#fff;color:#111}
 .note{font-size:13px;color:var(--muted);margin:2px 0}
 .legend{display:flex;gap:16px;font-size:14px;margin:10px 0;flex-wrap:wrap}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
@@ -58,10 +59,13 @@ nav button.on{color:var(--fg);box-shadow:inset 0 3px 0 var(--fg)}
   <select id="snd"><option value="siren">Сирена</option><option value="beep">Короткі сигнали</option><option value="soft">Тихий дзвін</option><option value="off">Без звуку</option></select>
   <label for="vol">Гучність: <span id="volv"></span>%</label><input id="vol" type="range" min="0" max="100">
   <label><input id="vib" type="checkbox"> Вібрація (Android)</label>
-  <button class="btn" id="test">Перевірити звук</button>
+  <label><input id="clr" type="checkbox"> Звук відбою</label>
+  <button class="btn" id="test">Перевірити звук тривоги</button>
+  <button class="btn" id="test2">Перевірити звук відбою</button>
   <p style="color:var(--muted);font-size:14px">Звук працює, поки сайт відкритий. На iPhone спочатку натисніть «Перевірити звук», щоб браузер дозволив звук.</p>
 </section>
 
+<div id="ov" hidden><div><h2 id="ovh"></h2><p id="ovp"></p><button class="btn" id="ovb">Закрити</button></div></div>
 <nav><button data-t="map" class="on">Мапа</button><button data-t="news">Новини</button><button data-t="set">Налаштування</button></nav>
 
 <script>
@@ -78,14 +82,31 @@ let status=null,prev=null,paths=[];
 const COL={A:'var(--red)',P:'var(--yel)',N:'var(--grn)'};
 const TXT={A:'тривога по всій області',P:'тривога в частині області',N:'тривоги немає'};
 
+// Таймер тривоги та повноекранний сигнал
+let since={};try{since=JSON.parse(localStorage.getItem('radarSince')||'{}')}catch(e){}
+const dur=ms=>{const m=Math.max(0,Math.floor(ms/60000)),h=Math.floor(m/60);return h?h+' год '+(m%60)+' хв':m+' хв'};
+function trackSince(){const n=Date.now();for(let i=0;i<27;i++){if(status[i]!=='N'){if(!since[i])since[i]=n}else delete since[i]}
+ try{localStorage.setItem('radarSince',JSON.stringify(since))}catch(e){}}
+let ovMode=null;
+function showOv(k){ovMode=k;const o=document.getElementById('ov');o.className=k;o.hidden=false;document.getElementById('ovh').textContent=k==='a'?'ТРИВОГА':'ВІДБІЙ';updOv();
+ if(k==='c')setTimeout(()=>{if(ovMode==='c')o.hidden=true},10000)}
+function updOv(){const o=document.getElementById('ov');if(o.hidden||!status)return;const my=+S.my,p=document.getElementById('ovp');
+ if(ovMode==='a')p.textContent=(status[my]==='P'?'Тривога в частині області':'Прямуйте до укриття!')+'\n'+OBL[my]+(since[my]?' · '+dur(Date.now()-since[my]):'');
+ else p.textContent='Відбій повітряної тривоги\n'+OBL[my]}
+
 // Карта
 const map=L.map('map',{zoomSnap:.5}).setView([48.9,31.2],6);
-L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:12,attribution:'Tiles © Esri'}).addTo(map);
+const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:12,attribution:'Tiles © Esri'});
+const dk=L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:12,attribution:'© OpenStreetMap © CARTO'});
+let mapStyle='sat';try{mapStyle=JSON.parse(localStorage.getItem('radar')||'{}').map||'sat'}catch(e){}
+(mapStyle==='dark'?dk:sat).addTo(map);
+L.control.layers({'Супутник':sat,'Схема':dk},null,{position:'topright'}).addTo(map);
+map.on('baselayerchange',e=>{try{const o=JSON.parse(localStorage.getItem('radar')||'{}');o.map=e.layer===dk?'dark':'sat';localStorage.setItem('radar',JSON.stringify(o))}catch(x){}});
 const FILL={A:'#d92d20',P:'#f2b705',N:'#3a9d5d'};let layers=[];
 fetch('ukraine.geojson').then(r=>r.json()).then(g=>{
  L.geoJSON(g,{style:()=>({weight:1.2,color:'#fff',fillOpacity:.4,fillColor:'#888'}),
   onEachFeature:(f,l)=>{const i=findIdx(f.properties);l._i=i;layers.push(l);
-   l.on('click',()=>{if(i>=0)document.getElementById('info').textContent=OBL[i]+': '+(status?TXT[status[i]]:'немає даних')})}}).addTo(map);
+   l.on('click',()=>{if(i>=0)document.getElementById('info').textContent=OBL[i]+': '+(status?TXT[status[i]]+(since[i]&&status[i]!=='N'?' · '+dur(Date.now()-since[i]):''):'немає даних')})}}).addTo(map);
  paint();
 }).catch(()=>document.getElementById('info').innerHTML='<span class="err">Не знайдено файл ukraine.geojson у репозиторії.</span>');
 
@@ -93,8 +114,8 @@ function paint(){
  layers.forEach(l=>{const st=status&&l._i>=0?status[l._i]:null;
   l.setStyle({fillColor:st?FILL[st]:'#888',color:st==='A'?'#ff7a6e':'#fff',fillOpacity:st==='N'?.22:st?.5:.3})});
  if(!status){document.getElementById('now').innerHTML='<b>Немає даних про тривоги.</b> Карта сіра, поки не відновиться зʼєднання. Слідкуйте за офіційними сповіщеннями.';return}
- const on=OBL.filter((n,i)=>status[i]!=='N');
- document.getElementById('now').innerHTML=on.length?'<b>Тривога зараз:</b> '+on.join(', '):'Зараз тривог немає.'}
+ const on=OBL.map((n,i)=>status[i]!=='N'?n+(since[i]?' ('+dur(Date.now()-since[i])+')':''):null).filter(Boolean);
+ document.getElementById('now').innerHTML=on.length?'<b>Тривога зараз:</b> '+on.join(', '):'Зараз тривог немає.';updOv()}
 
 // Загрози: іконки та напрямок зі слів Повітряних сил
 const dec=t=>String(t).replace(/&#(\d+);/g,(m,n)=>String.fromCharCode(n));
@@ -111,8 +132,8 @@ function parseThreat(text){
  if(b===null){const c=CMP.find(x=>x[0].test(t));if(c)b=c[1]}
  return{ll:o,b,ic:ty[1],name:ty[2]}}
 const GL={
- drone:['#f97316','<path d="M12 2l9 18-9-3.5L3 20z"/>'],
- missile:['#ef4444','<path d="M12 1.5c1.8 2.5 2.5 5.5 2.5 8.500v7l3 3.5V22l-3.5-1.5L12 22.5 10 20.5 6.500 22v-1l3-3.5v-7c0-3 .7-6 2.5-8.500z"/>'],
+ drone:['#f97316','<path d="M12 1.5l1.3 6.5L22 18.5V21h-2.2v-1.400l-6.6-2V20.8L12 22l-1.2-1.2v-3.2l-6.6 2V21H2v-2.5l8.700-10.5z"/><rect x="8" y="22" width="8" height="1.3" rx=".6"/><path d="M12 5v14" style="stroke:var(--c);stroke-width:.8"/>'],
+ missile:['#ef4444','<path d="M12 1.5c1.8 2.5 2.5 5.5 2.5 8.5v7l3 3.5V22l-3.5-1.5L12 22.5 10 20.5 6.5 22v-1l3-3.5v-7c0-3 .7-6 2.5-8.5z"/>'],
  ball:['#a855f7','<path d="M12 1l3 7v9l3.5 4v1.5L14 20.5l-2 3-2-3-4.5 2V21L9 17V8z"/>'],
  plane:['#3b82f6','<path d="M12 2c.8 0 1.2 1 1.2 2v5l8.8 5v2l-8.8-2.5V19l2.8 2v1.5L12 21.5 8 22.5V21l2.8-2v-5.5L2 16v-2l8.8-5V4c0-1 .4-2 1.2-2z"/>'],
  recon:['#06b6d4','<circle cx="12" cy="12" r="3"/><path d="M7 7l10 10M17 7L7 17" stroke="#fff" stroke-width="2" fill="none"/><circle cx="5.5" cy="5.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>']};
@@ -130,9 +151,13 @@ async function loadThreats(){try{
 
 async function loadAlerts(){try{
  const t=(await (await fetch(API+'/alerts')).text()).replace(/[^ANP]/g,'');
- if(t.length<27)throw 0;status=t;paint();
+ if(t.length<27)throw 0;status=t;trackSince();paint();
  document.getElementById('upd').textContent='оновлено '+new Date().toLocaleTimeString('uk',{hour:'2-digit',minute:'2-digit'});
- const my=+S.my;if(prev&&prev[my]==='N'&&status[my]!=='N')alarm();prev=status;
+ const my=+S.my;
+ if(prev&&prev[my]==='N'&&status[my]!=='N'){alarm();showOv('a')}
+ else if(prev&&prev[my]!=='N'&&status[my]==='N'){alarm('clear');showOv('c')}
+ else if(!prev&&status[my]!=='N')showOv('a');
+ prev=status;
 }catch(e){status=null;paint();document.getElementById('upd').textContent='немає зʼєднання'}}
 
 // Новини
@@ -145,28 +170,29 @@ async function loadNews(){try{
 }catch(e){document.getElementById('news').innerHTML='<span class="err">Не вдалося завантажити новини. Перевірте адресу Worker у коді.</span>'}}
 
 // Налаштування
-let S={my:'9',snd:'siren',vol:'80',vib:true};
+let S={my:'9',snd:'siren',vol:'80',vib:true,clr:true};
 try{S={...S,...JSON.parse(localStorage.getItem('radar')||'{}')}}catch(e){}
 const save=()=>{try{localStorage.setItem('radar',JSON.stringify(S))}catch(e){}};
 const mySel=document.getElementById('my');OBL.forEach((n,i)=>mySel.add(new Option(n,i)));
 mySel.value=S.my;snd.value=S.snd;vol.value=S.vol;vib.checked=S.vib;volv.textContent=S.vol;
 mySel.onchange=()=>{S.my=mySel.value;save()};snd.onchange=()=>{S.snd=snd.value;save()};
-vol.oninput=()=>{S.vol=vol.value;volv.textContent=vol.value;save()};vib.onchange=()=>{S.vib=vib.checked;save()};
+vol.oninput=()=>{S.vol=vol.value;volv.textContent=vol.value;save()};vib.onchange=()=>{S.vib=vib.checked;save()};clr.checked=S.clr;clr.onchange=()=>{S.clr=clr.checked;save()};
 function wav(fn,sec,gain){const sr=16000,n=sr*sec,b=new ArrayBuffer(44+n*2),v=new DataView(b);
  const w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
  let ph=0;for(let i=0;i<n;i++){const[f,a]=fn(i/sr);ph+=2*Math.PI*f/sr;v.setInt16(44+i*2,Math.sin(ph)*a*gain*30000,true)}
  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
-const SND={siren:[t=>[500+600*((t%2)<1?t%2:2-t%2),1],6],beep:[t=>[880,t%.5<.25?1:0],4],soft:[t=>[t<.6?660:880,Math.max(0,1-t/2)],2]};
+const SND={clear:[t=>[t<.5?523:784,Math.max(0,1-t/1.6)],2],siren:[t=>[500+600*((t%2)<1?t%2:2-t%2),1],6],beep:[t=>[880,t%.5<.25?1:0],4],soft:[t=>[t<.6?660:880,Math.max(0,1-t/2)],2]};
 const au=new Audio();au.setAttribute('playsinline','');const urls={};let unlocked=false;
 function unlock(){if(unlocked)return;unlocked=true;au.src=wav(()=>[0,0],1,0);au.play().catch(()=>{})}
 ['touchend','click'].forEach(e=>addEventListener(e,unlock,{passive:true}));
-function alarm(){
- if(S.vib&&navigator.vibrate)navigator.vibrate([400,200,400,200,400]);
- if(S.snd==='off')return;unlocked=true;
- const k=S.snd+S.vol,d=SND[S.snd];urls[k]=urls[k]||wav(d[0],d[1],S.vol/100);
- au.src=urls[k];au.play().catch(()=>{document.getElementById('upd').textContent='звук заблоковано: натисніть будь-де'})}
-document.getElementById('test').onclick=alarm;
+function alarm(kind){const key=typeof kind==='string'?kind:S.snd;
+ if(key==='clear'&&!S.clr)return;
+ if(key!=='clear'&&S.vib&&navigator.vibrate)navigator.vibrate([400,200,400,200,400]);
+ if(key==='off')return;unlocked=true;
+ const k=key+S.vol,d=SND[key];urls[k]=urls[k]||wav(d[0],d[1],S.vol/100);au.src=urls[k];
+ au.play().catch(()=>{document.getElementById('upd').textContent='звук заблоковано: натисніть будь-де'})}
+document.getElementById('test').onclick=()=>alarm();document.getElementById('test2').onclick=()=>alarm('clear');document.getElementById('ovb').onclick=()=>{document.getElementById('ov').hidden=true};
 
 // Вкладки
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{

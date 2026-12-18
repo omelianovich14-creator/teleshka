@@ -22,7 +22,7 @@ section.on{display:block}
 .mk.sm{width:22px;height:22px;border-width:1px;box-shadow:none;display:inline-flex;vertical-align:middle;margin-right:6px}.mk.sm svg{width:14px;height:14px}
 #ov{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;padding:24px}#ov[hidden]{display:none}#ov.a{background:#b3140c;animation:bl 1s infinite alternate}#ov.c{background:#1c7a43}@keyframes bl{to{background:#6e0b06}}#ov h2{font-size:46px;margin:0 0 12px}#ov p{font-size:21px;white-space:pre-line;margin:0 0 24px}#ov .btn{background:#fff;color:#111}
 .dk{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}
-.olbl{background:none;border:none;box-shadow:none;color:#fff;font-weight:700;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000;padding:0}.olbl:before{display:none}
+.leaflet-tooltip.olbl{background:none;border:0;box-shadow:none;color:#fff;font-weight:700;font-size:10px;line-height:1;text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000;padding:0;pointer-events:none}.leaflet-tooltip.olbl:before{display:none}.nolbl .olbl{display:none}
 .note{font-size:13px;color:var(--muted);margin:2px 0}
 .legend{display:flex;gap:16px;font-size:14px;margin:10px 0;flex-wrap:wrap}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
@@ -104,7 +104,7 @@ let mapStyle='sat';try{mapStyle=JSON.parse(localStorage.getItem('radar')||'{}').
 (mapStyle==='dark'?dk:sat).addTo(map);
 L.control.layers({'Супутник':sat,'Схема':dk},null,{position:'topright'}).addTo(map);
 map.on('baselayerchange',e=>{try{const o=JSON.parse(localStorage.getItem('radar')||'{}');o.map=e.layer===dk?'dark':'sat';localStorage.setItem('radar',JSON.stringify(o))}catch(x){}});
-const FILL={A:'#d92d20',P:'#f2b705',N:'#3a9d5d'};let layers=[];
+const FILL={A:'#d92d20',P:'#f2b705',N:'#3a9d5d'};let layers=[];const lblZoom=()=>map.getContainer().classList.toggle('nolbl',map.getZoom()<6.5);map.on('zoomend',lblZoom);
 fetch('ukraine.geojson').then(r=>r.json()).then(g=>{
  const gl=L.geoJSON(g,{style:()=>({weight:1.2,color:'#fff',fillOpacity:.4,fillColor:'#888'}),
   onEachFeature:(f,l)=>{const i=findIdx(f.properties);l._i=i;layers.push(l);
@@ -113,7 +113,7 @@ fetch('ukraine.geojson').then(r=>r.json()).then(g=>{
     L.popup().setLatLng(e.latlng).setContent(el).openOn(map)});
    if(i>=0&&i!==9&&i!==18)l.bindTooltip(OBL[i],{permanent:true,direction:'center',className:'olbl',interactive:false});
   }}).addTo(map);
- map.fitBounds(gl.getBounds(),{padding:[8,8]});
+ map.fitBounds(gl.getBounds(),{padding:[8,8]});lblZoom();
  paint();
 }).catch(()=>document.getElementById('info').innerHTML='<span class="err">Не знайдено файл ukraine.geojson у репозиторії.</span>');
 
